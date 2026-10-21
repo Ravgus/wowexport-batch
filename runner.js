@@ -94,6 +94,29 @@
 			fs.writeFileSync(gltf_path, JSON.stringify(gltf, null, '\t'));
 	};
 
+	// Two creatures of one job with the same name (two "Fallhaven Villager" NPCs, a man and a woman) are exported
+	// to the same file names, and the second overwrites the first. Such exports get the NPC ID in their names:
+	// "<name>_<id>.gltf" with its buffers and textures, and the glTF's references follow.
+	const unique_name = (gltf_path, id) => {
+		if (!gltf_path.endsWith('.gltf'))
+			return gltf_path;
+		const dir = path.dirname(gltf_path);
+		const stem = path.basename(gltf_path, '.gltf');
+		const own = stem + '_' + id;
+		const gltf = JSON.parse(fs.readFileSync(gltf_path, 'utf8'));
+		for (const item of [...(gltf.buffers || []), ...(gltf.images || [])]) {
+			if (!item.uri || !item.uri.startsWith(stem))
+				continue;
+			const renamed = own + item.uri.slice(stem.length);
+			fs.renameSync(path.join(dir, item.uri), path.join(dir, renamed));
+			item.uri = renamed;
+		}
+		const out = path.join(dir, own + '.gltf');
+		fs.writeFileSync(out, JSON.stringify(gltf, null, '\t'));
+		fs.unlinkSync(gltf_path);
+		return out;
+	};
+
 	// appearance: a character-model NPC on another body and with another look, in its own equipment. For example
 	// an NPC on a body without cloak geosets, moved to the regular one so its cloak shows. The Creatures tab reads
 	// the NPC's race, sex, baked skin and customization choices through DBCreatureDisplayExtra; while this
@@ -131,6 +154,15 @@
 		modules.tab_creatures.setActive();
 		await wait_for('creature list', () => core.view.listfileCreatures?.length > 0 && !core.view.isBusy, 600000, 500);
 		const ctx = make_ctx(modules.tab_creatures);
+		const names = {};
+		for (const creature of job.creatures) {
+			const entry = core.view.listfileCreatures.find((e) => e.endsWith('[' + creature.id + ']'));
+			if (entry) {
+				const name = entry.replace(/\s*\[\d+\]$/, '');
+				names[name] = (names[name] || 0) + 1;
+			}
+		}
+		job.shared_names = new Set(Object.keys(names).filter((name) => names[name] > 1));
 		for (const creature of job.creatures) {
 			const restore = creature.appearance ? set_appearance(creature.appearance) : null;
 			try {
@@ -193,8 +225,9 @@
 			log('unexpected output for creature', creature.id, main.length);
 			return;
 		}
-		own_textures(main[0]);
-		result.assets.push({ key: 'creature:' + creature.id, entry, file: path.relative(job.export_dir, main[0]) });
+		const file = job.shared_names?.has(entry.replace(/\s*\[\d+\]$/, '')) ? unique_name(main[0], creature.id) : main[0];
+		own_textures(file);
+		result.assets.push({ key: 'creature:' + creature.id, entry, file: path.relative(job.export_dir, file) });
 		log('exported creature:', entry);
 	};
 
