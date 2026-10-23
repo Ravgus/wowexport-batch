@@ -317,8 +317,9 @@
 			await ctx.export_model();
 			// the model file: with a skin selected, wow.export appends the skin name ("model_skin.obj")
 			const ext = { GLTF: '.gltf', GLB: '.glb', OBJ: '.obj', STL: '.stl' }[core.view.config.exportModelFormat];
-			const stem = path.basename(game_path).replace(/\.[^.]+$/, '');
-			const dir = path.join(job.export_dir, path.dirname(game_path));
+			// wow.export strips all whitespace from export paths ("passive doodads" becomes "passivedoodads")
+			const stem = path.basename(game_path).replace(/\.[^.]+$/, '').replace(/\s/g, '');
+			const dir = path.join(job.export_dir, path.dirname(game_path).replace(/\s/g, ''));
 			const outputs = fs.existsSync(dir) ? files_since(dir, before).filter((f) =>
 				path.dirname(f) === dir && f.endsWith(ext) && path.basename(f).startsWith(stem)) : [];
 			if (outputs.length !== 1) {
