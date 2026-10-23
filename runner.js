@@ -122,11 +122,24 @@
 	// the NPC's race, sex, baked skin and customization choices through DBCreatureDisplayExtra; while this
 	// creature is previewed and exported, those reads return the job's values. With new choices the NPC's baked
 	// skin is dropped, so the face, skin and hair colour come from the choices.
+	// appearance.items: the NPC's clothes replaced by other item displays, {"<wow.export slot>": <ItemDisplayInfo ID>}
+	// (1 head, 3 shoulders, 4 shirt, 5 chest, 6 belt, 7 legs, 8 feet, 9 wrists, 10 hands, 15 back, 19 tabard): the
+	// outfit of an NPC the build does not list (a Classic-era cultist) on a listed NPC of the same race and sex.
 	const set_appearance = (appearance) => {
 		if (typeof require_DBCreatureDisplayExtra !== 'function')
 			throw new Error('appearance: DBCreatureDisplayExtra is not reachable in this wow.export version');
 		const extras = require_DBCreatureDisplayExtra();
 		const get_extra = extras.get_extra, get_choices = extras.get_customization_choices;
+		let restore_items = () => {};
+		if (appearance.items) {
+			if (typeof require_DBNpcEquipment !== 'function')
+				throw new Error('appearance.items: DBNpcEquipment is not reachable in this wow.export version');
+			const npc_equipment = require_DBNpcEquipment();
+			const get_equipment = npc_equipment.get_equipment;
+			const items = new Map(Object.entries(appearance.items).map(([slot, display]) => [Number(slot), Number(display)]));
+			npc_equipment.get_equipment = () => items;
+			restore_items = () => { npc_equipment.get_equipment = get_equipment; };
+		}
 		const choices = Object.entries(appearance.choices || {}).map(([option, choice]) =>
 			({ optionID: Number(option), choiceID: Number(choice) }));
 		extras.get_extra = (id) => {
@@ -147,6 +160,7 @@
 		return () => {
 			extras.get_extra = get_extra;
 			extras.get_customization_choices = get_choices;
+			restore_items();
 		};
 	};
 
