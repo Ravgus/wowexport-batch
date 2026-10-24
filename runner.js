@@ -188,9 +188,24 @@
 		}
 	};
 
+	// display: a CreatureDisplayInfo ID for an NPC the build's creature list does not have (Classic clients ship
+	// no Creature.db2, so their list is short): the creature is added to wow.export's list under the job's name
+	const add_creature = (creature) => {
+		if (typeof require_DBCreatureList !== 'function')
+			throw new Error('display: DBCreatureList is not reachable in this wow.export version');
+		const name = (creature.name || 'creature ' + creature.id).replace(/\s*\[\d+\]$/, '');
+		require_DBCreatureList().get_all_creatures().set(creature.id, { id: creature.id, name, displayID: creature.display, always_items: [] });
+		const entry = name + ' [' + creature.id + ']';
+		core.view.listfileCreatures.push(entry);
+		log('creature added by display:', entry, 'display', creature.display);
+		return entry;
+	};
+
 	const export_creature = async (ctx, job, result, creature) => {
 		core.view.config.exportCreatureFormat = creature.format || job.creature_format || 'GLTF';
-		const entry = core.view.listfileCreatures.find((e) => e.endsWith('[' + creature.id + ']'));
+		let entry = core.view.listfileCreatures.find((e) => e.endsWith('[' + creature.id + ']'));
+		if (!entry && creature.display)
+			entry = add_creature(creature);
 		if (!entry) {
 			result.errors.push('creature not found: ' + creature.id);
 			log('creature not found:', creature.id);
