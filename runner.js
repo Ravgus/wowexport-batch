@@ -96,7 +96,9 @@
 
 	// Two creatures of one job with the same name (two "Fallhaven Villager" NPCs, a man and a woman) are exported
 	// to the same file names, and the second overwrites the first. Such exports get the NPC ID in their names:
-	// "<name>_<id>.gltf" with its buffers and textures, and the glTF's references follow.
+	// "<name>_<id>.gltf" with its buffers and textures, and the glTF's references follow. wow.export names the
+	// files by the listed name without whitespace, so names are compared that way.
+	const file_name = (name) => name.replace(/\s+/g, '');
 	const unique_name = (gltf_path, id) => {
 		if (!gltf_path.endsWith('.gltf'))
 			return gltf_path;
@@ -171,10 +173,10 @@
 		const names = {};
 		for (const creature of job.creatures) {
 			const entry = core.view.listfileCreatures.find((e) => e.endsWith('[' + creature.id + ']'));
-			if (entry) {
-				const name = entry.replace(/\s*\[\d+\]$/, '');
-				names[name] = (names[name] || 0) + 1;
-			}
+			// a creature added by display ID is not listed yet; it will be, under the job's name (add_creature)
+			const name = entry ? entry.replace(/\s*\[\d+\]$/, '') : creature.display ? creature.name || 'creature ' + creature.id : null;
+			if (name)
+				names[file_name(name)] = (names[file_name(name)] || 0) + 1;
 		}
 		job.shared_names = new Set(Object.keys(names).filter((name) => names[name] > 1));
 		for (const creature of job.creatures) {
@@ -254,7 +256,7 @@
 			log('unexpected output for creature', creature.id, main.length);
 			return;
 		}
-		const file = job.shared_names?.has(entry.replace(/\s*\[\d+\]$/, '')) ? unique_name(main[0], creature.id) : main[0];
+		const file = job.shared_names?.has(file_name(entry.replace(/\s*\[\d+\]$/, ''))) ? unique_name(main[0], creature.id) : main[0];
 		own_textures(file);
 		result.assets.push({ key: 'creature:' + creature.id, entry, file: path.relative(job.export_dir, file) });
 		log('exported creature:', entry);

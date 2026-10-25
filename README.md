@@ -100,7 +100,7 @@ The tool sets these wow.export options in its own profile: animations are export
 
 ## Output
 
-- Exported files land in the export directory in wow.export's usual layout: creatures under `creatures/`, models under their game paths, map tiles under `maps/<directory>/`. Two creatures of one job with the same name (say, a man and a woman both called "Fallhaven Villager") would get the same file names, and the second would overwrite the first; their files are named `<name>_<NPC ID>` instead, and the glTF's buffer and texture references follow.
+- Exported files land in the export directory in wow.export's usual layout: creatures under `creatures/`, models under their game paths, map tiles under `maps/<directory>/`. Two creatures of one job with the same name (say, a man and a woman both called "Fallhaven Villager") would get the same file names, and the second would overwrite the first; their files are named `<name>_<NPC ID>` instead, and the glTF's buffer and texture references follow. Names are compared as wow.export writes the files, without whitespace, and an NPC added by `display` counts under the job's `name` (so a Classic NPC and its newer version listed under the same name both get their own files).
 - The manifest (`exported.json`) maps each asset to the file it produced and the game build, for example `"creature:26499"`, `"model:item/objectcomponents/weapon/sword_2h_frostmourne_d_01.m2"`, `"model:fdid:145790"` or `"map:hillsbradpast/29_25"`. Later runs update it in place, so an import script can find files without guessing their names.
 - Each run keeps `job.json`, `log.txt` and `result.json` in `~/.cache/wowexport-batch/runs/<date-time>/`.
 
