@@ -1,8 +1,8 @@
 """Export World of Warcraft assets through wow.export from a JSON job file, without clicking.
 
 Starts a separate wow.export instance with its own profile and its own app folder, into which
-runner.js is injected, and runs the job: creatures by NPC ID and models by game path or
-FileDataID. Your regular wow.export and its settings are left untouched.
+runner.js is injected, and runs the job: creatures by NPC ID, models by game path or
+FileDataID, and terrain tiles of a map by name. Your regular wow.export and its settings are left untouched.
 
 usage: python3 run_job.py job.json [--export-dir DIR] [--install PATH | --cdn REGION] [--product wow]
 
@@ -61,11 +61,19 @@ def model_key(model):
     return "model:" + label + (f"#{model['display']}" if model.get("display") else "")
 
 
+def map_keys(entry):
+    """Manifest keys of a map entry's tiles, "map:<directory>/<tile>"; runner.js builds the same ones."""
+    return [f"map:{entry['map'].lower()}/{tile}" for tile in entry.get("tiles", [])]
+
+
 def check_job(job):
     errors = [f"creature without id: {c}" for c in job.get("creatures", []) if "id" not in c]
     errors += [f"model without path or fdid: {m}" for m in job.get("models", []) if not (m.get("path") or m.get("fdid"))]
-    if not job.get("creatures") and not job.get("models"):
-        errors.append("the job has no creatures and no models")
+    errors += [f"map without map or tiles: {m}" for m in job.get("maps", []) if not (m.get("map") and m.get("tiles"))]
+    errors += [f"bad tile name {t!r} (want e.g. \"29_25\")" for m in job.get("maps", []) for t in m.get("tiles", [])
+               if len(str(t).split("_")) != 2 or not all(p.isdigit() for p in str(t).split("_"))]
+    if not job.get("creatures") and not job.get("models") and not job.get("maps"):
+        errors.append("the job has no creatures, models or maps")
     if errors:
         sys.exit("bad job file:\n" + "\n".join(errors))
 
@@ -127,7 +135,7 @@ def kill_leftovers():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("job", help="job file: JSON with creatures and models lists")
+    parser.add_argument("job", help="job file: JSON with creatures, models and maps lists")
     parser.add_argument("--export-dir", help="where to export (default: export_dir from the job, "
                         "relative to the job file, else your wow.export's export directory)")
     parser.add_argument("--install", help="WoW install folder (default: WOW_INSTALL, else the most recent "
@@ -136,7 +144,7 @@ def main():
     parser.add_argument("--product", help="CASC product: wow, wowt (PTR), wow_classic, wow_classic_era, ... (default: wow)")
     parser.add_argument("--manifest", help="asset manifest to update (default: exported.json in the export directory)")
     parser.add_argument("--only", help="comma-separated asset keys to export, as in the manifest: "
-                        "creature:20350,model:fdid:143332#53296,model:world/.../file.m2")
+                        "creature:20350,model:fdid:143332#53296,model:world/.../file.m2,map:hillsbradpast/29_25")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds for the whole job")
     args = parser.parse_args()
 
@@ -155,14 +163,20 @@ def main():
     picked = lambda key: wanted is None or key in wanted
     creatures = [c for c in job.get("creatures", []) if mine(c) and picked(f"creature:{c['id']}")]
     models = [m for m in job.get("models", []) if mine(m) and picked(model_key(m))]
+    maps = []
+    for m in job.get("maps", []):
+        tiles = [t for t, key in zip(m["tiles"], map_keys(m)) if picked(key)]
+        if mine(m) and tiles:
+            maps.append(dict(m, tiles=tiles))
     if wanted:
         known = {f"creature:{c['id']}" for c in job.get("creatures", [])} | {model_key(m) for m in job.get("models", [])}
+        known |= {key for m in job.get("maps", []) for key in map_keys(m)}
         for key in sorted(wanted - known):
             print(f"--only: no entry {key} in the job")
-    skipped = len(job.get("creatures", [])) + len(job.get("models", [])) - len(creatures) - len(models)
+    skipped = sum(1 for e in job.get("creatures", []) + job.get("models", []) + job.get("maps", []) if not mine(e))
     if skipped:
         print(f"{skipped} entries belong to other products, skipped")
-    if not creatures and not models:
+    if not creatures and not models and not maps:
         sys.exit(f"no entries for product '{args.product}'")
     install = {"cdn": args.cdn, "product": args.product} if args.cdn else {"path": find_install(args, job), "product": args.product}
     full_job = {
@@ -170,6 +184,7 @@ def main():
         "export_dir": str(export_dir),
         "creatures": creatures,
         "models": models,
+        "maps": maps,
         "creature_format": job.get("creature_format", "GLTF"),
         "log_geosets": job.get("log_geosets", False),
     }

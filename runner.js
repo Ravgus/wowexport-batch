@@ -1,6 +1,6 @@
 // Automatic exports from wow.export. Injected via inject_js_end only into the separate instance
 // that run_job.py starts. Reads the job from WX_JOB, performs fixed steps (open the install, export
-// creatures by ID and models by path), writes a log and a result, then quits.
+// creatures by ID, models by path and map tiles by name), writes a log and a result, then quits.
 // Nothing from the job file is ever run as code.
 (function () {
 	// a mark in wow.export's own runtime.log: shows that the script was injected and got a job
@@ -362,6 +362,52 @@
 		}
 	};
 
+	// Terrain tiles of a map as OBJ, the Maps tab's export: the tile with its textures, WMOs and doodads.
+	// A tile is named as its file, "29_25" for world/maps/<dir>/<dir>_29_25.adt; the map viewer numbers it
+	// 29 * 64 + 25. quality is the Maps tab's texture quality (-1 alpha maps, 4096, 8192, ...).
+	const MAP_OPTIONS = ['mapsIncludeWMO', 'mapsIncludeWMOSets', 'mapsIncludeM2', 'mapsIncludeFoliage',
+		'mapsIncludeLiquid', 'mapsIncludeGameObjects', 'mapsIncludeHoles'];
+
+	const export_maps = async (job, result) => {
+		modules.tab_maps.setActive();
+		await wait_for('maps tab', () => core.view.mapViewerMaps?.length > 0 && !core.view.isBusy, 600000, 500);
+		const ctx = make_ctx(modules.tab_maps);
+		for (const map of job.maps) {
+			const dir = String(map.map).toLowerCase();
+			// list entries read "<expansion>\x19[<id>]\x19<name>\x19(<directory>)"
+			const entry = core.view.mapViewerMaps.find((e) => String(e).toLowerCase().endsWith('\x19(' + dir + ')'));
+			if (!entry) {
+				result.errors.push('map not found: ' + dir);
+				log('map not found:', dir);
+				continue;
+			}
+			const [, id, name, map_dir] = String(entry).match(/\[(\d+)\]\x19([^\x19]+)\x19\(([^)]+)\)/);
+			await ctx.load_map(parseInt(id), map_dir, name);
+			await wait_preview('map ' + dir);
+			core.view.config.exportMapFormat = 'OBJ';
+			core.view.config.exportMapQuality = map.quality ?? -1;
+			for (const [key, value] of Object.entries(map.options || {}))
+				if (MAP_OPTIONS.includes(key))
+					core.view.config[key] = Boolean(value);
+			const out_dir = path.join(job.export_dir, 'maps', map_dir.toLowerCase());
+			for (const tile of map.tiles) {
+				const [a, b] = String(tile).split('_').map(Number);
+				core.view.mapViewerSelection.splice(0, core.view.mapViewerSelection.length, a * 64 + b);
+				const before = Date.now() - 1000;
+				await ctx.export_map();
+				const outputs = fs.existsSync(out_dir) ? files_since(out_dir, before).filter((f) =>
+					path.dirname(f) === out_dir && f.endsWith('.obj') && path.basename(f).includes(a + '_' + b)) : [];
+				if (outputs.length !== 1) {
+					result.errors.push('expected one OBJ for map tile ' + dir + ' ' + tile + ', got ' + outputs.length);
+					log('unexpected output for map tile', dir, tile, outputs.length);
+					continue;
+				}
+				result.assets.push({ key: 'map:' + dir + '/' + tile, entry: name + ' ' + tile, file: path.relative(job.export_dir, outputs[0]) });
+				log('exported map tile:', name, '(' + map_dir + ')', tile);
+			}
+		}
+	};
+
 	const run = async () => {
 		const job = JSON.parse(fs.readFileSync(job_path, 'utf8'));
 		const result = { ok: false, build: null, assets: [], exported: [], errors: [] };
@@ -394,6 +440,8 @@
 				await export_creatures(job, result);
 			if (job.models?.length)
 				await export_models(job, result);
+			if (job.maps?.length)
+				await export_maps(job, result);
 
 			result.exported = files_since(job.export_dir, started - 2000).map((f) => path.relative(job.export_dir, f)).sort();
 			result.ok = result.errors.length === 0;

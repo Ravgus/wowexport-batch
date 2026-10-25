@@ -1,6 +1,6 @@
 # wowexport-batch
 
-Export World of Warcraft creatures and models with [wow.export](https://github.com/Kruithne/wow.export) from a JSON job file instead of clicking through the UI.
+Export World of Warcraft creatures, models and map tiles with [wow.export](https://github.com/Kruithne/wow.export) from a JSON job file instead of clicking through the UI.
 
 wow.export is a GUI application, and its remote control protocol (RCP) was removed in 0.2.2. This tool drives an unmodified wow.export install so that a script, a build step or an AI agent can export the same assets the same way every time.
 
@@ -56,6 +56,9 @@ The exit code is 0 when every entry was exported, 1 otherwise.
     {"path": "item/objectcomponents/weapon/sword_2h_frostmourne_d_01.m2", "format": "OBJ"},
     {"path": "world/wmo/dungeon/md_mountaincave/md_corruptcave01.wmo", "format": "OBJ"},
     {"fdid": 145790, "display": 31954, "format": "OBJ", "name": "hammer_2h_pvpalliance_a_01"}
+  ],
+  "maps": [
+    {"map": "hillsbradpast", "tiles": ["29_25", "29_26"], "quality": -1}
   ]
 }
 ```
@@ -66,6 +69,7 @@ Job fields:
 | --- | --- |
 | `creatures` | Creatures from the Creatures tab, by NPC ID. |
 | `models` | Models from the Models tab: M2 and WMO files. |
+| `maps` | Terrain tiles from the Maps tab, exported as OBJ with their textures, WMOs and doodads. |
 | `export_dir` | Where to export, relative to the job file. |
 | `install`, `product` | The game install and the CASC product to open. |
 | `creature_format` | Default format for creatures: `GLTF` (default), `GLB`, `OBJ` or `STL`. |
@@ -85,6 +89,10 @@ Entry fields:
 | `product` | The CASC product this entry comes from (default: the job's `product`, else `wow`). A run exports only the entries of its own product, so a job can mix your install with, say, the PTR: run it once as usual and once with `--cdn eu --product wowt`. |
 | `display` | Model: an ItemDisplayInfo ID. Selects the skin whose label ends with `(<display>)`, for item models with several textures. wow.export labels a skin with the lowest ItemDisplayInfo ID that has this model and material, so an NPC's newer display ID may need mapping to it. The asset key then ends with `#<display>` (`model:fdid:143332#53296`), so one model can be exported with several skins. |
 | `groups` | WMO: indices of the groups to export (their order in the root WMO), for example a few rooms of a whole city. Default: all groups. Doodads are not filtered by group: every doodad of the turned-on sets is exported. |
+| `map` | Map: the map's directory, as in `world/maps/<directory>/` (`azeroth`, `hillsbradpast`). Required. |
+| `tiles` | Map: tiles named as their files, `"29_25"` for `world/maps/<directory>/<directory>_29_25.adt`. Required. Finding the right tiles: the minimap tiles `world/minimaps/<directory>/map<tile>.blp` show each one from above, and a WMO's placement is in the `MODF` chunk of the tiles' `_obj0.adt` files. |
+| `quality` | Map: terrain texture quality, the Maps tab's values: `-1` alpha maps (default; the texture layers and their blend masks, sharp at any distance with an importer that blends them), `0` none, `512` minimap, `1024`, `4096`, `8192`, `16384` (one baked texture per tile). |
+| `options` | Map: the Maps tab's switches, e.g. `{"mapsIncludeLiquid": true, "mapsIncludeGameObjects": false}`: `mapsIncludeWMO`, `mapsIncludeWMOSets`, `mapsIncludeM2`, `mapsIncludeFoliage`, `mapsIncludeLiquid`, `mapsIncludeGameObjects`, `mapsIncludeHoles`. Unset ones keep wow.export's defaults (water off, everything else on). |
 
 Any other keys are ignored, so the job file can also carry your own notes and import settings.
 
@@ -92,8 +100,8 @@ The tool sets these wow.export options in its own profile: animations are export
 
 ## Output
 
-- Exported files land in the export directory in wow.export's usual layout: creatures under `creatures/`, models under their game paths. Two creatures of one job with the same name (say, a man and a woman both called "Fallhaven Villager") would get the same file names, and the second would overwrite the first; their files are named `<name>_<NPC ID>` instead, and the glTF's buffer and texture references follow.
-- The manifest (`exported.json`) maps each asset to the file it produced and the game build, for example `"creature:26499"`, `"model:item/objectcomponents/weapon/sword_2h_frostmourne_d_01.m2"` or `"model:fdid:145790"`. Later runs update it in place, so an import script can find files without guessing their names.
+- Exported files land in the export directory in wow.export's usual layout: creatures under `creatures/`, models under their game paths, map tiles under `maps/<directory>/`. Two creatures of one job with the same name (say, a man and a woman both called "Fallhaven Villager") would get the same file names, and the second would overwrite the first; their files are named `<name>_<NPC ID>` instead, and the glTF's buffer and texture references follow.
+- The manifest (`exported.json`) maps each asset to the file it produced and the game build, for example `"creature:26499"`, `"model:item/objectcomponents/weapon/sword_2h_frostmourne_d_01.m2"`, `"model:fdid:145790"` or `"map:hillsbradpast/29_25"`. Later runs update it in place, so an import script can find files without guessing their names.
 - Each run keeps `job.json`, `log.txt` and `result.json` in `~/.cache/wowexport-batch/runs/<date-time>/`.
 
 ## Finding IDs and paths
